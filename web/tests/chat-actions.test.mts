@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
 const window = domWindow(new Window({ url: "https://chat-actions.test/", width: 390, height: 844, settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false } }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Text", "NodeFilter", "Event", "MouseEvent", "PointerEvent", "KeyboardEvent", "IntersectionObserver", "localStorage", "requestAnimationFrame", "cancelAnimationFrame", "history", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "MutationObserver", "location", "DOMRect"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Text", "NodeFilter", "Event", "MouseEvent", "PointerEvent", "KeyboardEvent", "IntersectionObserver", "ResizeObserver", "localStorage", "requestAnimationFrame", "cancelAnimationFrame", "history", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "MutationObserver", "location", "DOMRect"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,7 +32,8 @@ const bundle = await buildOnce({
     load: (id) => id === "\0chat-actions-tests" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { ChatActions, EntryView, AttachmentList } from ${JSON.stringify(chat)};
+      export { Chat, ChatActions, EntryView, AttachmentList } from ${JSON.stringify(chat)};
+      export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
       export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { resetT3Features, t3Extensions } from ${JSON.stringify(`${src}lib/t3Extensions.ts`)};
@@ -52,7 +53,7 @@ assert.ok(entry);
 const directory = await mkdtemp(join(tmpdir(), "bot-chat-actions-"));
 const filename = join(directory, "components.mjs");
 await writeFile(filename, entry.code);
-const { createElement: h, act, createRoot, ChatActions, resetT3Features, t3Extensions, EntryView, AttachmentList, Sidebar, useApp, t3, resetAssetCopies, resetCacheForTest } = await import(pathToFileURL(filename).href);
+const { createElement: h, act, createRoot, Chat, ChatActions, chatDraft, resetT3Features, t3Extensions, EntryView, AttachmentList, Sidebar, useApp, t3, resetAssetCopies, resetCacheForTest } = await import(pathToFileURL(filename).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
 
 const bot = { slug: "example", name: "Example", mainThreadId: "main", workspaceRoot: "/workspace/example", shape: "blob", color: "gray" };
@@ -521,7 +522,36 @@ test("an active code selection retains native context actions", async () => {
   assert.equal((await contextMenu(host.querySelector("pre code"))).defaultPrevented, false);
 });
 
-test("swiping a Bot reply to the right cites all of it; short or vertical moves don't", async () => {
+test("swiping a Bot message replaces the reply chip without editing the composer text", async () => {
+  const threadId = "swipe-thread", itemId = "swipe-origin", at = "2026-01-01T00:00:00Z";
+  const swipeBot = { ...bot, mainThreadId: threadId };
+  const item = { id: itemId, threadId, type: "assistant_message", text: "Whole **reply** text.\n\nSecond paragraph.", status: "completed", ordinal: 1, startedAt: at, updatedAt: at, completedAt: at };
+  useApp.setState({ bots: { example: swipeBot }, threadData: { [threadId]: { loaded: true, items: { [itemId]: item }, runs: {}, requests: {}, subagents: {} } } });
+  mock.method(t3, "stream", () => ({ cancel() {}, live: () => true, done: new Promise(() => {}) }));
+  mock.method(t3, "call", async () => ({}));
+  const draft = chatDraft(swipeBot, threadId);
+  draft.setText("My draft");
+  draft.setReply({ text: "Old quote", threadId, itemId: "old-origin" });
+  await act(async () => { root.render(h(Chat, { bot: swipeBot, threadId })); await flush(); });
+  const bubble = host.querySelector(".bubble");
+  const textarea = host.querySelector<HTMLTextAreaElement>(".chat-view textarea");
+  assert.match(host.querySelector(".composer-reply").textContent, /Old quote/);
+  await act(async () => {
+    touch("pointerdown", bubble, 20, 20);
+    touch("pointermove", bubble, 100, 24);
+    touch("pointerup", bubble, 100, 24);
+  });
+  assert.deepEqual(draft.getSnapshot().replyTo, { text: "Whole reply text.\nSecond paragraph.", threadId, itemId });
+  assert.equal(textarea.value, "My draft");
+  assert.equal(host.querySelectorAll(".composer-reply").length, 1);
+  assert.match(host.querySelector(".composer-reply").textContent, /Whole reply text/);
+  await click(button("Cancel reply"));
+  assert.equal(host.querySelector(".composer-reply"), null);
+  assert.equal(draft.getSnapshot().replyTo, null);
+  assert.equal(textarea.value, "My draft");
+});
+
+test("swiping a Bot reply to the right falls back to citing when Reply is unavailable; short or vertical moves don't", async () => {
   const cited = [];
   await render("bot", "Whole **reply** text.", [], "main", (text) => cited.push(text));
   const bubble = host.querySelector(".bubble"), wrapper = document.querySelector<HTMLElement>(".chat-message-actions");
