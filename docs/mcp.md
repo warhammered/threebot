@@ -14,8 +14,17 @@ One screen for everything a Bot can use, whichever way it connects ([`web/src/co
 
 - **Connected** is one list by name: each MCP server (on/off switch, MCP Gateway sign-in; tap to edit) and each hosted Executor app (account status, Manage or Sign in). **Add custom MCP…** opens the server form; **More** has Import from agents, Copy from another machine and Sync to other machines. With a paired machine picked, only that machine's MCP servers show.
 - **Browse** is one grid from the catalog ([catalog-templates.md](catalog-templates.md)) and, when Executor is on, its hosted apps, one card per app. Apps match by name (lowercased, letters and digits only) or id, and a saved server matches its catalog entry by URL under any name (`savedAs` in [`shared/suggested-mcp-servers.mts`](../shared/suggested-mcp-servers.mts)). The card connects with, in order: the source already connected; the official MCP server (HTTP OAuth); the hosted Executor app; the local command, tagged **Runs locally** and reviewed before it is saved. A hosted app's sheet offers the MCP twin as **Use local MCP instead** while it has no account.
-- **Connect** on an HTTP app saves it at once (a taken name gets a number, so it never replaces a saved server) and starts its MCP Gateway sign-in when the gateway is on; an app that needs its own OAuth client, like GitHub, opens the form with a note instead. Nothing is added by default.
+- **Connect** on an HTTP app normally saves it at once (a taken name gets a number, so it never replaces a saved server) and starts its MCP Gateway sign-in when the gateway is on. Apps that need [your own OAuth app](#connect-with-your-own-oauth-app) ask for setup first; some, like GitHub, open the server form with a note instead. Nothing is added by default.
 - When Executor is configured but off, Browse ends with one **Hosted apps (Executor)** switch; on without its token, Connected shows one notice.
+
+### Connect with your own OAuth app
+
+Some vendors host their own MCP server but require you to register an OAuth app first. Asana and Box are examples. When a catalog connector needs this, go to **Settings → Apps → Browse**, choose the connector, and select **Connect**.
+
+1. Follow the link in the setup dialog to the vendor's setup page and register an OAuth app there.
+2. Back in Threebot, enter the **Client ID** and, if the vendor requires it, the **Client secret**. Select **Connect** to save the server and continue to sign-in.
+
+Threebot saves the client secret as a sensitive MCP server variable under **Settings → Apps**, not in **Settings → Vault**. If the connector has no usable vendor setup link, Threebot won't add it.
 
 ## Where servers live
 

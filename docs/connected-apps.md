@@ -2,7 +2,7 @@
 
 How Bots connect your apps through Executor, and the Google Cloud console steps a Bot follows to create the OAuth client a Google sign-in needs.
 
-When Executor is set up, your apps (email, calendar, Slack, GitHub, Notion, docs and so on) reach Bots through the `executor` MCP server. Bots use it before any built-in app connector of their harness, which may be signed in to a different account, and before the browser. Without Executor, apps are MCP servers you add in **Settings → Apps**.
+When Executor is set up, your apps (email, calendar, Slack, GitHub, Notion, docs and so on) reach Bots through the `executor` MCP server. Bots use it before any built-in app connector of their harness, which may be signed in to a different account, and before the browser. Without Executor, apps are MCP servers you add in **Settings → Apps**. If a catalog connector asks for a Client ID, see [Connect with your own OAuth app](mcp.md#connect-with-your-own-oauth-app).
 
 ## Self-hosted Executor: connecting an app
 
