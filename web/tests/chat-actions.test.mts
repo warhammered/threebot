@@ -534,7 +534,7 @@ test("swiping a Bot message replaces the reply chip without editing the composer
   draft.setReply({ text: "Old quote", threadId, itemId: "old-origin" });
   await act(async () => { root.render(h(Chat, { bot: swipeBot, threadId })); await flush(); });
   const bubble = host.querySelector(".bubble");
-  const textarea = host.querySelector<HTMLTextAreaElement>(".chat-view textarea");
+  const textarea = document.querySelector<HTMLTextAreaElement>(".chat-view textarea");
   assert.match(host.querySelector(".composer-reply").textContent, /Old quote/);
   await act(async () => {
     touch("pointerdown", bubble, 20, 20);
