@@ -244,7 +244,7 @@ test("Markdown with no link renderer of its own (plans, linked replies) draws sa
     { href: "/?item=abcd1234", text: "route", target: null, rel: null, className: "md-link" },
     { href: "/api/thread-link?environmentId=env-1&threadId=thread-9", text: "remote", target: "_blank", rel: "noopener noreferrer", className: "md-link" },
   ]);
-  assert.match(host.textContent, /js host rel file creds anchor route remote local/u);
+  assert.match(host.textContent, /js host \/etc\/passwd rel file \/etc\/passwd creds anchor route remote local/u);
 });
 
 test("a plan's links are links", async () => {

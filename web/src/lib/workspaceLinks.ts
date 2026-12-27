@@ -139,9 +139,9 @@ export function hostMediaPath(path: string): string | null {
  * control character, a double encoding or a name that isn't media are refused. T3 checks the file again
  * before it signs a URL for it.
  */
-export function localMediaPath(src: string): string | null {
-  if (typeof src !== "string" || UNSAFE_PATH_CHARACTERS.test(src)) return null;
-  let source = src;
+function decodeLocalRef(ref: string): string | null {
+  if (typeof ref !== "string" || UNSAFE_PATH_CHARACTERS.test(ref)) return null;
+  let source = ref;
   if (/^file:/i.test(source)) {
     // `file:tmp/x.png` would parse as `/tmp/x.png`: a file URL must name its path from the root.
     if (!/^file:\//i.test(source)) return null;
@@ -159,9 +159,28 @@ export function localMediaPath(src: string): string | null {
   }
   // Markdown leaves a `%` that isn't an escape (`50%off.png`) as written: only whole escapes decode.
   source = source.replace(/(?:%[\da-f]{2})+/gi, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
-  if (UNSAFE_PATH_CHARACTERS.test(source) || /[?#]/.test(source) || /%[\da-f]{2}/i.test(source)) return null;
+  return UNSAFE_PATH_CHARACTERS.test(source) || /[?#]/.test(source) || /%[\da-f]{2}/i.test(source) ? null : source;
+}
+
+export function localMediaPath(src: string): string | null {
+  const source = decodeLocalRef(src);
   // Windows takes either separator; a colon past the drive names an alternate data stream, not a file.
-  return hostMediaPath(source);
+  return source ? hostMediaPath(source) : null;
+}
+
+/**
+ * The local file a Markdown link names when it lies outside the Bot workspace, decoded once for display:
+ * an absolute path (`/…`, `C:\…`), a home path (`~/…`) or a local `file:///…` URL. Shown as plain text,
+ * never a link or an `href`.
+ */
+export function hostLinkPath(href: string): string | null {
+  const source = decodeLocalRef(href);
+  if (!source) return null;
+  if (isHomePath(source)) {
+    const parts = /^~[\\/](?![\\/])/.test(source) ? hostSegments(source.slice(2), true) : null;
+    return parts?.length ? `~/${parts.join("/")}` : null;
+  }
+  return canonicalHostPath(source);
 }
 
 /**

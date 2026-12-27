@@ -11,7 +11,7 @@ import { DEFAULT_URL_TRANSFORM, RichMarkdown } from "./RichMarkdown";
 import { SafeMarkdownLink, threadLinkLabel } from "./SafeMarkdownLink";
 import { WorkspaceFileContext, WorkspaceMessageImage } from "./WorkspaceResource";
 import { MessageImages } from "./ImageViewer";
-import { localMediaPath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { hostLinkPath, localMediaPath, workspaceLinkPath } from "../lib/workspaceLinks";
 import { parseThreadLink } from "../lib/botMessages";
 import { RoomMembers } from "./RoomMembers";
 import { IconButton, Pill, Spinner } from "./ui";
@@ -66,7 +66,7 @@ export function RoomReplyMarkdown({ roomId, member, bots, children }: { roomId: 
   const workspace = useMemo(() => ({ workspaceRoot, threadId: member.threadId, assetOwner: `room:${roomId}`, canSign: signs, openFile: openNoFile }), [workspaceRoot, member.threadId, roomId, signs]);
   // Only an image's source is kept as written; links are drawn by RoomLink.
   const urlTransform = useCallback<UrlTransform>((url, key, node) =>
-    key === "src" && node?.tagName === "img" && (localMediaPath(url) || workspaceLinkPath(url, workspace.workspaceRoot)) ? url : DEFAULT_URL_TRANSFORM(url, key, node), [workspace]);
+    (key === "src" && node?.tagName === "img" && (localMediaPath(url) || workspaceLinkPath(url, workspace.workspaceRoot))) || (key === "href" && hostLinkPath(url)) ? url : DEFAULT_URL_TRANSFORM(url, key, node), [workspace]);
   return <WorkspaceFileContext value={workspace}>
     <MessageImages>
       <RichMarkdown bots={bots} components={ROOM_REPLY_COMPONENTS} urlTransform={urlTransform}>{children}</RichMarkdown>

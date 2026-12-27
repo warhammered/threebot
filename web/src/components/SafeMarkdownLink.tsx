@@ -1,6 +1,20 @@
 import type { ReactNode } from "react";
 import { parseThreadLink } from "../lib/botMessages";
 import { EXTERNAL_LINK_REL, isInAppHref, remoteThreadHref, safeExternalHref } from "../lib/messageLinks";
+import { hostLinkPath } from "../lib/workspaceLinks";
+
+/** A host file the app can't open stays visible as selectable text: the label, then the path itself. */
+export function LocalPathText({ path, children }: { path: string; children?: ReactNode }) {
+  const label = typeof children === "string" ? children.trim() : "";
+  return (
+    <span className="inline">
+      {children}
+      {label !== path && (
+        <> <code className="select-all [overflow-wrap:anywhere]">{path}</code></>
+      )}
+    </span>
+  );
+}
 
 /** What a bare `t3-thread://` link shows instead of its address. */
 export function threadLinkLabel(children: ReactNode): ReactNode {
@@ -25,5 +39,7 @@ export function SafeMarkdownLink({ href, children }: { href?: string; children?:
   const thread = parseThreadLink(href);
   if (thread) return thread.environmentId ? <ExternalMarkdownLink href={remoteThreadHref(thread.threadId, thread.environmentId)}>{threadLinkLabel(children)}</ExternalMarkdownLink> : <>{threadLinkLabel(children)}</>;
   if (isInAppHref(href)) return <a className="md-link" href={href}>{children}</a>;
+  const path = hostLinkPath(href);
+  if (path) return <LocalPathText path={path}>{children}</LocalPathText>;
   return <>{children}</>;
 }

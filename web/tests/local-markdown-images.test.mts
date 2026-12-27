@@ -237,12 +237,13 @@ test("file:// URLs, encoded spaces, fragments and Windows drive paths all reach 
   assert.equal(viewer().querySelector(".image-viewer-count").textContent, "3 / 5");
 });
 
-test("links to host paths stay plain text, pictures or not, and sign nothing", async () => {
+test("links to host paths show their destination as plain text, pictures or not, and sign nothing", async () => {
   await render(message("See [the shot](/tmp/foo.png), [passwd](/etc/passwd), [url](file:///tmp/foo.png) and [win](C:\\tmp\\foo.png)."));
   assert.equal(host.querySelectorAll("a").length, 0, "no link to a host path");
   assert.equal(host.querySelectorAll("img").length, 0);
   for (const text of ["the shot", "passwd", "url", "win"]) assert.ok(!buttonByText(text), `${text} is not a control`);
-  assert.match(host.textContent, /See the shot, passwd, url and win\./);
+  assert.match(host.textContent, /See the shot \/tmp\/foo\.png, passwd \/etc\/passwd, url \/tmp\/foo\.png and win C:\\tmp\\foo\.png\./);
+  assert.deepEqual([...host.querySelectorAll("code")].map((code) => code.textContent), ["/tmp/foo.png", "/etc/passwd", "/tmp/foo.png", "C:\\tmp\\foo.png"]);
   assert.equal(calls.length, 0);
 });
 
@@ -338,7 +339,7 @@ test("a room reply draws its member's pictures from that member's room thread; l
   ]);
   for (const alt of ["Host", "Inside", "Url"]) assert.ok(buttonByLabel(`Open image: ${alt}`), alt);
   assert.deepEqual([...host.querySelectorAll("a")].map((anchor) => anchor.getAttribute("href")), ["https://example.com/page", "mailto:me@example.com", "#notes", "/?item=abcd1234", "t3-thread://v1/other"], "host and workspace paths are text, not links into this app; web, mail, anchor, app and thread links stay links");
-  assert.match(host.textContent, /link shot passwd inside win web mail section task thread/);
+  assert.match(host.textContent, /link \/tmp\/link\.png shot \/tmp\/foo\.png passwd \/etc\/passwd inside \/workspace\/bots\/example\/notes\.md win C:\\tmp\\a\.png web mail section task thread/);
   assert.ok(host.querySelector(".bot-mention"), "Bot mentions still draw as chips");
   await click(buttonByLabel("Open image: Host"));
   assert.equal(viewer().querySelector(".image-viewer-count").textContent, "1 / 3", "one gallery per reply");

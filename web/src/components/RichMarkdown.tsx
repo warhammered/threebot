@@ -20,6 +20,7 @@ import { remarkBotLinks } from "../lib/remarkBotLinks";
 import { remarkProse } from "../lib/remarkProse";
 import { parseThreadLink } from "../lib/botMessages";
 import { SafeMarkdownLink } from "./SafeMarkdownLink";
+import { hostLinkPath } from "../lib/workspaceLinks";
 import {
   hasUnclosedCodeFence,
   INCOMPLETE_IMAGE_URL,
@@ -53,9 +54,9 @@ export type RichMarkdownProps = {
 const EMPTY_BOTS: { slug: string; name: string }[] = [];
 const StreamingMermaidContext = createContext(false);
 
-/** The links a message keeps by default: thread and Bot links, then react-markdown's safe URLs. */
-export const DEFAULT_URL_TRANSFORM: NonNullable<Options["urlTransform"]> = (url) =>
-  parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url);
+/** The links a message keeps by default: thread, Bot and host-file links, then react-markdown's safe URLs. */
+export const DEFAULT_URL_TRANSFORM: NonNullable<Options["urlTransform"]> = (url, key) =>
+  (key === "href" && hostLinkPath(url)) || parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url);
 
 function literalCode(node: ExtraProps["node"]) {
   return node?.children.map((child) => (child.type === "text" ? child.value : "")).join("") ?? "";

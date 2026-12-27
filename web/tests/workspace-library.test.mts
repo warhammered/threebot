@@ -49,7 +49,7 @@ try {
   await writeFile(file, entry.code);
   loaded = await import(pathToFileURL(file).href);
 } finally { await rm(temporary, { force: true, recursive: true }); }
-const { libraryAge, libraryGroups, workspaceLinkPath, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, useApp, t3, createElement: h, createRoot, act } = loaded;
+const { libraryAge, libraryGroups, workspaceLinkPath, hostLinkPath, conversationLibrary, workspaceListingEntries, mergeLibraryEntries, filterLibraryEntries, WorkspaceResourceViewer, WorkspaceFileContext, MessageContent, Library, Chat, useApp, t3, createElement: h, createRoot, act } = loaded;
 const rootPath = '/workspace/bots/example';
 const bot = { slug: 'example', workspaceRoot: rootPath, name: 'Example', mainThreadId: 'main', projectId: 'project', shape: 'blob', color: 'teal' };
 const workspace = { workspaceRoot: rootPath, threadId: 'main' };
@@ -207,8 +207,18 @@ test('actual Markdown renders validated workspace links as actions, preserves ex
   assert.equal(document.querySelector('a[href="https://external.example/library/report.html"]').textContent, 'External');
   assert.equal(document.querySelector('a[href="/etc/passwd"]'), null);
   assert.equal(document.querySelector('a[href*="../other"]'), null);
+  assert.match(container.textContent, /Outside \/etc\/passwd/);
+  assert.equal(document.querySelector('code').textContent, '/etc/passwd');
   assert.ok(document.querySelector('.bot-mention'));
   assert.equal(calls.length, 0, 'rendering a link does not access a file');
+});
+
+test('#619: a host path outside the Bot workspace stays visible as selectable text, never a link', () => {
+  assert.equal(hostLinkPath('/home/user/project/config.txt'), '/home/user/project/config.txt');
+  assert.equal(hostLinkPath('file:///home/user/project/a%20b.txt#L2'), '/home/user/project/a b.txt');
+  assert.equal(hostLinkPath('~/notes/todo.md'), '~/notes/todo.md');
+  assert.equal(hostLinkPath('C:%5CUsers%5Cme%5Cnotes.txt'), 'C:\\Users\\me\\notes.txt');
+  for (const href of ['https://example.com/a', 'notes.md', '../other/report.html', 'file://host/share/a.txt', '/etc/bad%00.txt', '/etc/passwd?x=1', 'javascript:alert(1)']) assert.equal(hostLinkPath(href), null, href);
 });
 
 test('a workspace link alone in its paragraph becomes a file card; links in sentences stay inline', async () => {

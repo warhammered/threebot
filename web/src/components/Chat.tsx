@@ -12,7 +12,8 @@ import { DevServerPill } from "./DevServers";
 import { ComputerReturnButton } from "./ComputerDock";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { MessageReviews, ReviewCards } from "./MessageReviews";
-import { keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { hostLinkPath, keepsLocalImageSrc, workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
+import { LocalPathText } from "./SafeMarkdownLink";
 import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
@@ -1155,7 +1156,7 @@ const MessageContent = memo(function MessageContent({ text, isAnimating = false 
   // (`keepsLocalImageSrc`), never for a link.
   const urlTransform = useCallback<UrlTransform>(
     (url, key, node) =>
-      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || keepsLocalImageSrc(url, key, node?.tagName)
+      parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) || (key === "href" && hostLinkPath(url)) || keepsLocalImageSrc(url, key, node?.tagName)
         ? url
         : defaultUrlTransform(url),
     [workspace],
@@ -1225,7 +1226,8 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   // Unresolved local paths must never become browser URLs pointing at host files, and only a safe web or
   // mail address (no `javascript:`, no credentials hiding the host) opens in a new tab.
   const external = href ? safeExternalHref(href) : null;
-  if (!href || (!external && !/^tel:/i.test(href) && !href.startsWith("#"))) return <>{children}</>;
+  const localPath = href ? hostLinkPath(href) : null;
+  if (!href || (!external && !/^tel:/i.test(href) && !href.startsWith("#"))) return localPath ? <LocalPathText path={localPath}>{children}</LocalPathText> : <>{children}</>;
   if (!external) return <a className="md-link" href={href}>{children}</a>;
   if (isExecutorUrl(external, executorUrl)) {
     const label = String(Array.isArray(children) ? children.join("") : (children ?? "")).replace(/^connect\s+/i, "") || "app";
