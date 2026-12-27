@@ -45,13 +45,129 @@ test("the service uses the PATH entry for node, not the versioned folder it poin
 });
 
 
-test("Windows restart stops only the gateway, preserving its updater child", async () => {
+type WindowsProcessMock = {
+  exec: (command: string, args: string[]) => Promise<string>;
+  calls: { command: string; args: string[] }[];
+  killed: number[];
+};
+
+function windowsProcessMock({ processes = {}, killFails = false, survivesKill = false }: {
+  processes?: Record<number, string>;
+  killFails?: boolean;
+  survivesKill?: boolean;
+} = {}): WindowsProcessMock {
+  const live = new Map(Object.entries(processes).map(([pid, commandLine]) => [Number(pid), commandLine]));
+  const calls: { command: string; args: string[] }[] = [];
+  const killed: number[] = [];
+  const exec = async (command: string, args: string[]) => {
+    calls.push({ command, args });
+    if (command === "taskkill") {
+      if (killFails) throw new Error("Access is denied.");
+      const pid = Number(args[1]);
+      killed.push(pid);
+      if (!survivesKill) live.delete(pid);
+      return "";
+    }
+    if (command === "powershell") {
+      const script = args[args.length - 1];
+      const one = script.match(/ProcessId=(\d+)/);
+      if (one) {
+        const pid = Number(one[1]);
+        const line = live.get(pid);
+        return line === undefined ? "" : `${pid}\t${line}`;
+      }
+      return [...live].map(([pid, line]) => `${pid}\t${line}`).join("\n");
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  };
+  return { exec, calls, killed };
+}
+
+const windowsGatewayCommand = (service: ServiceSpec) => `"${service.node}" "${service.cli}" serve`;
+
+test("Windows stop verifies the PID file's process before killing it", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
   const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
-  writeFileSync(path.join(home, "gateway.pid"), "12345");
-  const calls: { command: string; args: string[] }[] = [];
-  await stopWindowsGateway(service, async (command, args) => { calls.push({ command, args }); return ""; });
-  assert.deepEqual(calls, [{ command: "taskkill", args: ["/PID", "12345", "/F"] }]);
+  writeFileSync(windowsPidPath(service), "12345");
+  const mock = windowsProcessMock({ processes: { 12345: windowsGatewayCommand(service) } });
+  await stopWindowsGateway(service, mock.exec);
+  assert.deepEqual(mock.killed, [12345]);
+  assert.deepEqual(mock.calls.find((call) => call.command === "taskkill"), { command: "taskkill", args: ["/PID", "12345", "/F"] });
+  assert.equal(existsSync(windowsPidPath(service)), false);
+});
+
+test("Windows stop never kills a stale PID that belongs to another process", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(windowsPidPath(service), "12345");
+  const mock = windowsProcessMock({ processes: { 12345: '"C:\\Windows\\notepad.exe"' } });
+  await stopWindowsGateway(service, mock.exec);
+  assert.deepEqual(mock.killed, []);
+  assert.equal(readFileSync(windowsPidPath(service), "utf8"), "12345");
+});
+
+test("Windows stop finds the running gateway when gateway.pid is missing, matching only `serve`", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  const mock = windowsProcessMock({
+    processes: {
+      555: windowsGatewayCommand(service),
+      777: `"${service.node}" "${service.cli}" update --yes`,
+    },
+  });
+  await stopWindowsGateway(service, mock.exec);
+  assert.deepEqual(mock.killed, [555]);
+});
+
+test("Windows stop keeps a PID file that no longer matches the stopped PID", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(windowsPidPath(service), "12345");
+  const mock = windowsProcessMock({
+    processes: {
+      12345: '"C:\\Windows\\notepad.exe"',
+      555: windowsGatewayCommand(service),
+    },
+  });
+  await stopWindowsGateway(service, mock.exec);
+  assert.deepEqual(mock.killed, [555]);
+  assert.equal(readFileSync(windowsPidPath(service), "utf8"), "12345");
+});
+
+test("Windows stop reports a failed taskkill and keeps the PID file", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(windowsPidPath(service), "12345");
+  const mock = windowsProcessMock({ processes: { 12345: windowsGatewayCommand(service) }, killFails: true });
+  await assert.rejects(stopWindowsGateway(service, mock.exec), /Couldn't stop the Threebot gateway \(taskkill failed for PID 12345\): Access is denied\./);
+  assert.equal(readFileSync(windowsPidPath(service), "utf8"), "12345");
+});
+
+test("Windows stop reports a gateway that survives taskkill and keeps the PID file", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(windowsPidPath(service), "12345");
+  const mock = windowsProcessMock({ processes: { 12345: windowsGatewayCommand(service) }, survivesKill: true });
+  await assert.rejects(stopWindowsGateway(service, mock.exec, { exitTimeoutMs: 10, pollMs: 1 }), /PID 12345 is still running/);
+  assert.equal(readFileSync(windowsPidPath(service), "utf8"), "12345");
+});
+
+test("Windows stop refuses to choose between several matching gateways", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  const mock = windowsProcessMock({ processes: { 555: windowsGatewayCommand(service), 556: windowsGatewayCommand(service) } });
+  await assert.rejects(stopWindowsGateway(service, mock.exec), /several processes run/);
+  assert.deepEqual(mock.killed, []);
+});
+
+test("a Windows restart fails instead of reporting Restarted when the old gateway won't stop", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-restart-stop-"));
+  const service = serviceSpec({ node: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(windowsPidPath(service), "12345");
+  writeFileSync(windowsRunnerPath(service), windowsRunnerScript(service));
+  const mock = windowsProcessMock({ processes: { 12345: windowsGatewayCommand(service) }, killFails: true });
+  await assert.rejects(restartService(service, { platform: "win32", exec: mock.exec }), /Couldn't stop the Threebot gateway/);
+  assert.equal(readFileSync(windowsPidPath(service), "utf8"), "12345");
 });
 
 const windowsOnly = { skip: process.platform !== "win32" };
@@ -184,6 +300,15 @@ test("a Windows restart works while the updater the stopped gateway started is s
   assert.notEqual(second, first);
   const text = await waitFor("the new gateway's output", () => log().includes(`gateway ${second} wrote to stderr`) && log());
   assert.match(text, new RegExp(`gateway ${first} wrote to stderr[\\s\\S]*gateway ${second} stdout is a console: false`));
+});
+
+test("a Windows restart finds and stops a gateway whose gateway.pid went missing", windowsOnly, async (t) => {
+  const { service, start } = fakeWindowsGateway(t);
+  const first = await start();
+  rmSync(windowsPidPath(service));
+  const second = await start(service, "restart");
+  assert.notEqual(second, first);
+  await waitFor("the first gateway to exit", () => !alive(first));
 });
 
 test("a Windows restart runs the installed gateway, whichever CLI asks for it", windowsOnly, async (t) => {

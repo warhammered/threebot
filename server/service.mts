@@ -478,11 +478,103 @@ async function openWindowsLog(file: string): Promise<number | "ignore"> {
   }
 }
 
-export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run): Promise<void> {
-  let pid = NaN;
-  try { pid = Number((await fs.readFile(windowsPidPath(spec), "utf8")).trim()); } catch { /* never started */ }
-  if (Number.isFinite(pid) && pid > 0) await exec("taskkill", ["/PID", String(pid), "/F"]).catch(() => {});
-  await fs.rm(windowsPidPath(spec), { force: true });
+const powershellArgs = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
+
+function parseWindowsProcess(line: string): { pid: number; commandLine: string } | null {
+  const tab = line.indexOf("\t");
+  if (tab < 0) return null;
+  const pid = Number(line.slice(0, tab));
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  return { pid, commandLine: line.slice(tab + 1) };
+}
+
+async function windowsProcess(pid: number, exec: typeof run): Promise<{ pid: number; commandLine: string } | null> {
+  const out = await exec("powershell", [...powershellArgs, `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue; if ($p) { [string]$p.ProcessId + [char]9 + [string]$p.CommandLine }`]);
+  for (const line of out.split(/\r?\n/)) {
+    const process = parseWindowsProcess(line);
+    if (process) return process;
+  }
+  return null;
+}
+
+/** The installed runner's CLI, for callers whose own CLI differs (a source checkout or a shell without the runner's flags). */
+async function windowsGatewayClis(spec: ServiceSpec): Promise<string[]> {
+  const clis = [spec.cli];
+  try {
+    const launch = parseWindowsRunner(await fs.readFile(windowsRunnerPath(spec), "utf8"), windowsEnv(process.env, spec.env));
+    const serve = launch?.args.lastIndexOf("serve") ?? -1;
+    if (serve > 0) clis.push(launch!.args[serve - 1]);
+  } catch { /* no installed runner */ }
+  return [...new Set(clis)];
+}
+
+/** The gateway's command line runs one of the service CLIs with `serve`; the updater also names the CLI but runs `update`. */
+function isWindowsGatewayProcess(clis: string[], commandLine: string): boolean {
+  const flat = (value: string) => value.replace(/"/g, "").replace(/\\/g, "/").toLowerCase();
+  const line = flat(commandLine).trim();
+  return clis.some((cli) => line.includes(flat(cli))) && /(?:^|\s)serve$/.test(line);
+}
+
+async function findWindowsGateways(clis: string[], exec: typeof run): Promise<number[]> {
+  const filter = clis.map((cli) => `$_.CommandLine.IndexOf('${cli.replace(/'/g, "''")}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0`).join(" -or ");
+  const out = await exec("powershell", [...powershellArgs, `Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and (${filter}) } | ForEach-Object { [string]$_.ProcessId + [char]9 + $_.CommandLine }`]);
+  const pids: number[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    const process = parseWindowsProcess(line);
+    if (process && isWindowsGatewayProcess(clis, process.commandLine)) pids.push(process.pid);
+  }
+  return [...new Set(pids)];
+}
+
+export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = run, { exitTimeoutMs = 5000, pollMs = 100 }: { exitTimeoutMs?: number; pollMs?: number } = {}): Promise<void> {
+  const pidPath = windowsPidPath(spec);
+  const failure = (detail: string, error?: unknown) => new Error(`Couldn't stop the Threebot gateway (${detail}): ${error instanceof Error ? error.message : String(error ?? "no error given")}`);
+
+  let filePid: number | null = null;
+  try {
+    const raw = (await fs.readFile(pidPath, "utf8")).trim();
+    const parsed = Number(raw);
+    if (/^\d+$/.test(raw) && Number.isSafeInteger(parsed) && parsed > 0) filePid = parsed;
+  } catch { /* missing pid file */ }
+
+  const clis = await windowsGatewayClis(spec);
+  let target: number | null = null;
+  if (filePid !== null) {
+    try {
+      const process = await windowsProcess(filePid, exec);
+      if (process && isWindowsGatewayProcess(clis, process.commandLine)) target = filePid;
+    } catch (error) {
+      throw failure(`couldn't check PID ${filePid}`, error);
+    }
+  }
+  if (target === null) {
+    let found: number[];
+    try { found = await findWindowsGateways(clis, exec); }
+    catch (error) { throw failure("couldn't list processes", error); }
+    if (found.length > 1) throw failure(`several processes run ${spec.cli}`, found.join(", "));
+    if (found.length === 1) target = found[0];
+  }
+  if (target === null) return;
+
+  try {
+    await exec("taskkill", ["/PID", String(target), "/F"]);
+  } catch (error) {
+    throw failure(`taskkill failed for PID ${target}`, error);
+  }
+
+  const deadline = Date.now() + exitTimeoutMs;
+  for (;;) {
+    let process: { pid: number; commandLine: string } | null;
+    try { process = await windowsProcess(target, exec); }
+    catch (error) { throw failure(`couldn't confirm PID ${target} stopped`, error); }
+    if (!process) break;
+    if (Date.now() >= deadline) throw failure(`PID ${target} is still running`);
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+
+  try {
+    if ((await fs.readFile(pidPath, "utf8")).trim() === String(target)) await fs.rm(pidPath, { force: true });
+  } catch { /* the gateway already removed it, or another process replaced it */ }
 }
 
 
